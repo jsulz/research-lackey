@@ -39,6 +39,34 @@ Scheduled research Runs on Cloudflare Workers. A Worker serves a React homepage 
 | `npm run screenshot -- <url> <out.png>` | Screenshot a page with Playwright (`--wait <selector>`, `--map <host>=<ip>`) |
 | `npm run deploy` | Build and deploy to production by hand (CI does this on every merge to `main`) |
 
+## Prompts
+
+Each model task takes its system prompt from one file:
+
+| File | Task |
+|---|---|
+| `prompts/triage.md` | Triage: scores each new Item against the Topic's research goal |
+| `prompts/synthesis.md` | Synthesis: writes the Report from the highest-scoring Items |
+
+The files are bundled into the Worker as text, so an edit takes effect when the Worker is built again:
+
+- Local: restart `npm run dev`. A running `npm run dev` also rebuilds when a prompt file is saved and prints `Reloading local server...`; restart it when that line does not appear.
+- Production: the next deploy, which CI runs on every merge to `main`.
+
+Each Run records what it ran with when it starts. `runs.prompt_hashes` is a JSON object with one SHA-256 per prompt file, keyed `synthesis` and `triage`. `runs.config_hash` is the SHA-256 of the Run's config (`src/core/config.ts`), which is stored in `runs.config_snapshot`. A prompt edit changes that prompt's hash and nothing else; a config change, such as another model, changes only `config_hash`. To see them for a Run (`--remote` instead of `--local` for production):
+
+```
+npx wrangler d1 execute research-lackey --local --command "select id, config_hash, prompt_hashes from runs where id = '<run id>'"
+```
+
+To compare two versions of a prompt on the same Items, use a [Replay](#replay):
+
+1. `npm run run:local -- --topic ai-infra` and note the Run ID. This Run uses the current prompts.
+2. Edit the prompt and restart `npm run dev`.
+3. `npm run replay -- --run <id> --from synthesis --config src/core/config.ts` (`--from triage` for a Triage prompt). The config is unchanged, so only the prompt differs.
+
+The two Runs' `prompt_hashes` show which version each used. Each stage's output is in R2: `npx wrangler r2 object get research-lackey/runs/<run id>/steps/synthesis.json --local --pipe`.
+
 ## Replay
 
 A Replay reruns a local Run from `triage` or `synthesis` with an alternate config, reusing the source Run's Step artifacts for the stages before it. Use it to compare models, limits or prompts without refetching.
